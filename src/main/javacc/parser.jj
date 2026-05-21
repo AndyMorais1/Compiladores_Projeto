@@ -1,0 +1,359 @@
+options {
+  STATIC = false;
+  DEBUG_PARSER = false;
+}
+
+PARSER_BEGIN(CParser)
+package pt.iade.compiladores;
+
+import java.util.*;
+import java.io.*;
+
+public class CParser {
+    private StringBuilder output = new StringBuilder();
+
+    public void log(String msg) {
+        output.append(msg).append(" ");
+    }
+
+    public void newLine() {
+        output.append("\n");
+    }
+
+    public String getOutput() {
+        return output.toString();
+    }
+
+    public String getPortugueseType(String type) {
+        switch(type) {
+            case "int": return "inteiro";
+            case "float": return "valor de ponto flutuante";
+            case "double": return "valor de dupla precisão";
+            case "char": return "caractere";
+            case "void": return "vazio";
+            default: return type;
+        }
+    }
+
+    public static void main(String[] args) {
+        if (args.length == 0) {
+            System.out.println("Uso: java -jar c-transpiler.jar <arquivo.c>");
+            return;
+        }
+        try {
+            CParser parser = new CParser(new FileInputStream(args[0]));
+            parser.Start();
+            System.out.println("--- Descrição Semântica (Português) ---");
+            System.out.println(parser.getOutput());
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+}
+PARSER_END(CParser)
+
+/* Tokens */
+SKIP : { " " | "\t" | "\r" | "\n" }
+
+TOKEN : {
+  < IF: "if" > | < ELSE: "else" > | < SWITCH: "switch" > | < CASE: "case" > | < DEFAULT_KW: "default" > | < BREAK: "break" >
+| < FOR: "for" > | < WHILE: "while" > | < DO: "do" > | < RETURN: "return" >
+| < INT: "int" > | < FLOAT: "float" > | < DOUBLE: "double" > | < CHAR: "char" > | < VOID: "void" >
+| < ID: (["a"-"z","A"-"Z","_"])(["a"-"z","A"-"Z","0"-"9","_"])* >
+| < INT_LITERAL: (["0"-"9"])+ >
+| < PLUS: "+" > | < MINUS: "-" > | < MULT: "*" > | < DIV: "/" > | < MOD: "%" >
+| < GT: ">" > | < LT: "<" > | < LE: "<=" > | < GE: ">=" > | < EQ: "==" > | < NE: "!=" >
+| < BIT_NOT: "~" > | < BIT_AND: "&" > | < BIT_OR: "|" > | < BIT_XOR: "^" > | < LSHIFT: "<<" > | < RSHIFT: ">>" >
+| < NOT: "!" > | < AND: "&&" > | < OR: "||" >
+| < ASSIGN: "=" > | < PLUS_ASSIGN: "+=" > | < MINUS_ASSIGN: "-=" > | < MULT_ASSIGN: "*=" > | < DIV_ASSIGN: "/=" >
+| < MOD_ASSIGN: "%=" > | < AND_ASSIGN: "&=" > | < OR_ASSIGN: "|=" > | < XOR_ASSIGN: "^=" > | < LSHIFT_ASSIGN: "<<=" > | < RSHIFT_ASSIGN: ">>=" >
+| < TERNARY_Q: "?" > | < TERNARY_C: ":" >
+| < LPAREN: "(" > | < RPAREN: ")" > | < LBRACE: "{" > | < RBRACE: "}" > | < LBRACKET: "[" > | < RBRACKET: "]" >
+| < COMMA: "," > | < SEMICOLON: ";" >
+}
+
+/* Grammar Rules */
+
+void Start() : {}
+{
+    ( FunctionDefinition() )*
+}
+
+void FunctionDefinition() :
+{ 
+    Token type; 
+    Token name; 
+    List<String> params = new ArrayList<String>();
+    String paramDesc = "";
+}
+{
+    type = Type() name = <ID> <LPAREN> [ params = ParameterList() ] <RPAREN>
+    { 
+        if (params.isEmpty()) {
+            log("A função " + name.image + " devolve " + type.image + ".");
+        } else {
+            paramDesc = String.join(", ", params);
+            log("A função " + name.image + " recebe os parâmetros " + paramDesc + " e devolve " + type.image + ".");
+        }
+    }
+    CompoundStatement()
+    { newLine(); }
+}
+
+List<String> ParameterList() : 
+{ 
+    List<String> params = new ArrayList<String>();
+    String p;
+}
+{
+    p = Parameter() { params.add(p); } ( <COMMA> p = Parameter() { params.add(p); } )*
+    { return params; }
+}
+
+String Parameter() :
+{ Token type; Token name; }
+{
+    type = Type() name = <ID>
+    { return name.image + " (" + getPortugueseType(type.image) + ")"; }
+}
+
+Token Type() :
+{ Token t; }
+{
+    ( t = <INT> | t = <FLOAT> | t = <DOUBLE> | t = <CHAR> | t = <VOID> )
+    { return t; }
+}
+
+void CompoundStatement() : {}
+{
+    <LBRACE>
+    ( Statement() )*
+    <RBRACE>
+}
+
+void Statement() : {}
+{
+    LOOKAHEAD(2) Declaration()
+|   LOOKAHEAD(2) Assignment()
+|   IfStatement()
+|   WhileStatement()
+|   DoWhileStatement()
+|   ForStatement()
+|   SwitchStatement()
+|   ReturnStatement()
+|   BreakStatement()
+|   { String s; } s = FunctionCall() <SEMICOLON> { log(s + "."); }
+|   CompoundStatement()
+}
+
+void Declaration() :
+{ String d; }
+{
+    d = DeclarationBody() <SEMICOLON> { log(d + "."); }
+}
+
+String DeclarationBody() :
+{ Token type; Token name; String expr = null; }
+{
+    type = Type() name = <ID> [ <ASSIGN> expr = Expression() ]
+    { 
+        String res = "declara a variável " + name.image + " do tipo " + getPortugueseType(type.image);
+        if (expr != null) res += " e inicializa-a com " + expr;
+        return res;
+    }
+}
+
+void Assignment() :
+{ String a; }
+{
+    a = AssignmentBody() <SEMICOLON> { log(a + "."); }
+}
+
+String AssignmentBody() :
+{ Token name; Token op; String expr; }
+{
+    name = <ID> op = AssignmentOperator() expr = Expression()
+    { 
+        String opDesc = "";
+        if (op.image.equals("=")) opDesc = "atribui à variável " + name.image + " " + expr;
+        else if (op.image.equals("+=")) opDesc = "incrementa a variável " + name.image + " em " + expr;
+        else if (op.image.equals("-=")) opDesc = "decrementa a variável " + name.image + " em " + expr;
+        else opDesc = "atualiza a variável " + name.image + " usando o operador " + op.image + " com " + expr;
+        return opDesc;
+    }
+}
+
+Token AssignmentOperator() :
+{ Token t; }
+{
+    ( t = <ASSIGN> | t = <PLUS_ASSIGN> | t = <MINUS_ASSIGN> | t = <MULT_ASSIGN> | t = <DIV_ASSIGN> 
+    | t = <MOD_ASSIGN> | t = <AND_ASSIGN> | t = <OR_ASSIGN> | t = <XOR_ASSIGN> | t = <LSHIFT_ASSIGN> | t = <RSHIFT_ASSIGN> )
+    { return t; }
+}
+
+void IfStatement() : {}
+{
+    <IF> <LPAREN> Expression() <RPAREN>
+    { log("Se a condição for verdadeira:"); }
+    Statement()
+    [ LOOKAHEAD(1) <ELSE> { log("Caso contrário:"); } Statement() ]
+}
+
+void WhileStatement() : {}
+{
+    <WHILE> <LPAREN> Expression() <RPAREN>
+    { log("Enquanto a condição for verdadeira, repete:"); }
+    Statement()
+}
+
+void DoWhileStatement() : {}
+{
+    <DO> { log("Executa e repete enquanto a condição for verdadeira:"); }
+    Statement()
+    <WHILE> <LPAREN> Expression() <RPAREN> <SEMICOLON>
+}
+
+void ForStatement() : {}
+{
+    <FOR> <LPAREN> [ LOOKAHEAD(2) DeclarationBody() | LOOKAHEAD(2) AssignmentBody() | Expression() ] <SEMICOLON> [ Expression() ] <SEMICOLON> [ LOOKAHEAD(2) AssignmentBody() | Expression() ] <RPAREN>
+    { log("Inicia um ciclo repetitivo (for):"); }
+    Statement()
+}
+
+void SwitchStatement() : {}
+{
+    <SWITCH> <LPAREN> Expression() <RPAREN>
+    { log("Avalia o valor e escolhe entre as opções:"); }
+    <LBRACE>
+    ( <CASE> Expression() <TERNARY_C> { log("  Se o valor for:"); } ( Statement() )* )*
+    [ <DEFAULT_KW> <TERNARY_C> { log("  Caso padrão:"); } ( Statement() )* ]
+    <RBRACE>
+}
+
+void ReturnStatement() :
+{ String expr = ""; }
+{
+    <RETURN> [ expr = Expression() ] <SEMICOLON>
+    { log("devolve " + (expr.isEmpty() ? "nada" : expr) + "."); }
+}
+
+void BreakStatement() : {}
+{
+    <BREAK> <SEMICOLON>
+    { log("interrompe o ciclo."); }
+}
+
+String FunctionCall() :
+{ Token name; List<String> args = new ArrayList<String>(); }
+{
+    name = <ID> <LPAREN> [ args = ArgumentList() ] <RPAREN>
+    { 
+        String argDesc = (args.isEmpty()) ? "nenhum argumento" : String.join(" e ", args);
+        return "o resultado da chamada à função " + name.image + " com " + argDesc;
+    }
+}
+
+List<String> ArgumentList() :
+{ List<String> args = new ArrayList<String>(); String e; }
+{
+    e = Expression() { args.add(e); } ( <COMMA> e = Expression() { args.add(e); } )*
+    { return args; }
+}
+
+/* Expressions (Returning Descriptions) */
+String Expression() : 
+{ String s; }
+{
+    s = ConditionalExpression() { return s; }
+}
+
+String ConditionalExpression() : 
+{ String cond, trueExpr, falseExpr; }
+{
+    cond = LogicalOrExpression() 
+    [ <TERNARY_Q> trueExpr = Expression() <TERNARY_C> falseExpr = Expression() 
+      { return "o valor " + trueExpr + " se " + cond + " for verdade, caso contrário " + falseExpr; } 
+    ]
+    { return cond; }
+}
+
+String LogicalOrExpression() : 
+{ String e1, e2; }
+{
+    e1 = LogicalAndExpression() ( <OR> e2 = LogicalAndExpression() { e1 = "(" + e1 + " ou " + e2 + ")"; } )*
+    { return e1; }
+}
+
+String LogicalAndExpression() : 
+{ String e1, e2; }
+{
+    e1 = InclusiveOrExpression() ( <AND> e2 = InclusiveOrExpression() { e1 = "(" + e1 + " e " + e2 + ")"; } )*
+    { return e1; }
+}
+
+String InclusiveOrExpression() : { String e1, e2; } { e1 = ExclusiveOrExpression() ( <BIT_OR> e2 = ExclusiveOrExpression() { e1 = "(" + e1 + " bit-a-bit OU " + e2 + ")"; } )* { return e1; } }
+String ExclusiveOrExpression() : { String e1, e2; } { e1 = AndExpression() ( <BIT_XOR> e2 = AndExpression() { e1 = "(" + e1 + " bit-a-bit XOR " + e2 + ")"; } )* { return e1; } }
+String AndExpression() : { String e1, e2; } { e1 = EqualityExpression() ( <BIT_AND> e2 = EqualityExpression() { e1 = "(" + e1 + " bit-a-bit E " + e2 + ")"; } )* { return e1; } }
+
+String EqualityExpression() : 
+{ String e1, e2; Token op; }
+{
+    e1 = RelationalExpression() ( ( op = <EQ> | op = <NE> ) e2 = RelationalExpression() 
+    { e1 = "(" + e1 + (op.image.equals("==") ? " é igual a " : " é diferente de ") + e2 + ")"; } )*
+    { return e1; }
+}
+
+String RelationalExpression() : 
+{ String e1, e2; Token op; }
+{
+    e1 = ShiftExpression() ( ( op = <LT> | op = <GT> | op = <LE> | op = <GE> ) e2 = ShiftExpression() 
+    { 
+        String rel = "";
+        if (op.image.equals("<")) rel = " é menor que ";
+        else if (op.image.equals(">")) rel = " é maior que ";
+        else if (op.image.equals("<=")) rel = " é menor ou igual a ";
+        else rel = " é maior ou igual a ";
+        e1 = "(" + e1 + rel + e2 + ")"; 
+    } )*
+    { return e1; }
+}
+
+String ShiftExpression() : { String e1, e2; Token op; } { e1 = AdditiveExpression() ( ( op = <LSHIFT> | op = <RSHIFT> ) e2 = AdditiveExpression() { e1 = "(" + e1 + (op.image.equals("<<") ? " deslocado à esquerda por " : " deslocado à direita por ") + e2 + ")"; } )* { return e1; } }
+
+String AdditiveExpression() : 
+{ String e1, e2; Token op; }
+{
+    e1 = MultiplicativeExpression() ( ( op = <PLUS> | op = <MINUS> ) e2 = MultiplicativeExpression() 
+    { e1 = "a " + (op.image.equals("+") ? "soma" : "subtração") + " de " + e1 + " e " + e2; } )*
+    { return e1; }
+}
+
+String MultiplicativeExpression() : 
+{ String e1, e2; Token op; }
+{
+    e1 = UnaryExpression() ( ( op = <MULT> | op = <DIV> | op = <MOD> ) e2 = UnaryExpression() 
+    { 
+        String mul = "";
+        if (op.image.equals("*")) mul = "o produto de ";
+        else if (op.image.equals("/")) mul = "a divisão de ";
+        else mul = "o resto da divisão de ";
+        e1 = mul + e1 + " e " + e2; 
+    } )*
+    { return e1; }
+}
+
+String UnaryExpression() : 
+{ String e; Token op; }
+{
+    ( op = <BIT_NOT> | op = <NOT> | op = <MINUS> | op = <PLUS> ) e = UnaryExpression() { return "o oposto de " + e; }
+|   e = PrimaryExpression() { return e; }
+}
+
+String PrimaryExpression() : 
+{ Token t; String s; }
+{
+    LOOKAHEAD(2) s = FunctionCall() { return s; }
+|   t = <ID> { return t.image; }
+|   t = <INT_LITERAL> { return t.image; }
+|   <LPAREN> s = Expression() <RPAREN> { return "(" + s + ")"; }
+}

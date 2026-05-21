@@ -1,0 +1,11 @@
+pt/iade/compiladores/SimpleCharStream.class
+pt/iade/compiladores/CParser$JJCalls.class
+pt/iade/compiladores/CParserConstants.class
+pt/iade/compiladores/Scanner$Token.class
+pt/iade/compiladores/CParser.class
+pt/iade/compiladores/Scanner.class
+pt/iade/compiladores/ParseException.class
+pt/iade/compiladores/CParser$LookaheadSuccess.class
+pt/iade/compiladores/Token.class
+pt/iade/compiladores/TokenMgrError.class
+pt/iade/compiladores/CParserTokenManager.class
